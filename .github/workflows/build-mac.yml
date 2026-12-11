@@ -12,7 +12,7 @@ jobs:
     # local dev builds have been producing). If Intel Mac support is ever
     # needed, that's a second job with runs-on: macos-13 (last Intel image)
     # and its own upload, not a flag on this one.
-    runs-on: macos-14
+    runs-on: macos-15
 
     steps:
       - name: Checkout repository
