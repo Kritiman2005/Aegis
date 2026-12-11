@@ -532,45 +532,13 @@ class SettingsHistory(Base):
     changed_at = Column(DateTime, default=datetime.utcnow)
 
 
-class AegisAccount(Base):
-    """
-    The signed-in Aegis cloud account (Supabase-backed) — deliberately
-    separate from the legacy `User` table above, which is really "Google
-    OAuth credentials for the connector system," not an app-account concept.
-    Single-row, same convention as SystemSettings: this is a single-user
-    desktop app, so there is at most one signed-in account at a time.
-    Only the long-lived refresh_token is persisted — the short-lived access
-    token is kept in memory and re-derived on demand (see account_auth.py).
-    refresh_token itself normally holds token_store.KEYCHAIN_SENTINEL, not
-    the real value — that lives in the OS keychain (macOS Keychain / Windows
-    Credential Manager / Linux Secret Service) instead, so a plaintext copy
-    of a live bearer credential isn't sitting in this SQLite file. Falls
-    back to storing the real value directly here only if the OS keychain is
-    ever unavailable — see app/auth/token_store.py.
-    """
-    __tablename__ = "aegis_account"
-
-    id = Column(Integer, primary_key=True, default=1)
-    supabase_user_id = Column(String, nullable=False)
-    email = Column(String, nullable=False)
-    refresh_token = Column(Text, nullable=False)
-    cached_plan = Column(String, default="free")
-    plan_synced_at = Column(DateTime, default=datetime.utcnow)
-    connectors_synced_at = Column(DateTime, nullable=True)  # last successful RemoteConnector resync; see account_auth.py
-    created_at = Column(DateTime, default=datetime.utcnow)
-
-
 class RemoteConnector(Base):
     """
     Local mirror of the full public connector catalog on
     aegisaistudio.online — every row, not just ones this account picked
-    (there's no per-connector selection; one subscription unlocks the whole
-    catalog, gated at render time by AegisAccount.cached_plan — see
-    catalog.py's remote_entry_to_catalog_dict). Distinct from the free,
+    (every connector is free). Distinct from the free,
     built-in ones in app/mcp/catalog.py's CONNECTORS_CATALOG. Synced via
-    get_full_catalog() in app/auth/supabase_client.py, on the same
-    schedule/trigger points AegisAccount.cached_plan already uses (see
-    _resync_catalog_in_background in account_auth.py).
+    app/mcp/remote_catalog.py whenever the Connectors panel loads.
 
     Field shape mirrors a CONNECTORS_CATALOG entry so catalog.py can convert
     a row here straight into the same dict shape the frontend already

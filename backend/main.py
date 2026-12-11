@@ -13,8 +13,8 @@ import sys
 from pathlib import Path
 from dotenv import load_dotenv
 
-# Every outbound HTTPS call this app makes (to aegisaistudio.online for the
-# account/desktop-handoff/plan-sync endpoints) uses Python's own bundled CA
+# Every outbound HTTPS call this app makes (to aegisaistudio.online's connector
+# catalog) uses Python's own bundled CA
 # list (certifi) by default, which only trusts publicly-issued certificates.
 # A user behind corporate/endpoint-security TLS inspection (a VPN client, an
 # antivirus product, a managed network appliance — anything that re-signs
@@ -107,7 +107,6 @@ from app.api.conversation_capabilities import router as conversation_capabilitie
 from app.api.export import router as export_router
 from app.api.workflows import router as workflows_router
 from app.api.aegis_db import router as aegis_db_router
-from app.api.account_auth import router as account_auth_router
 from app.api.updates import router as updates_router
 
 # ─── App Factory ─────────────────────────────────────────────────────────────
@@ -180,7 +179,6 @@ app.include_router(conversation_capabilities_router)  # /api/conversations/{id}/
 app.include_router(export_router)        # /api/export
 app.include_router(workflows_router)     # /api/workflows/*
 app.include_router(aegis_db_router)      # /api/aegis-db/*
-app.include_router(account_auth_router)  # /api/account/*
 app.include_router(updates_router)       # /api/updates/*
 
 # ─── Startup: SQLite Initialization & OAuth Auto-Restore ──────────────────────

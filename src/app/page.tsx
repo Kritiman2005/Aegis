@@ -1,15 +1,14 @@
 'use client';
 
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import Sidebar, { TabType, AccountStatus } from '@/components/Sidebar';
+import Sidebar, { TabType } from '@/components/Sidebar';
 import ChatView from '@/components/ChatView';
 import ContextMemoryHub from '@/components/ContextMemoryHub';
 import MCPServersPanel from '@/components/MCPServersPanel';
 import WorkflowsView from '@/components/WorkflowsView';
 import ModelHub from '@/components/ModelHub';
 import SplashScreen from '@/components/SplashScreen';
-import AuthScreen from '@/components/AuthScreen';
 import WelcomeScreen from '@/components/WelcomeScreen';
 import AnalyticsView from '@/components/AnalyticsView';
 import MarketplaceView from '@/components/MarketplaceView';
@@ -27,69 +26,6 @@ export default function Home() {
   // the account check now, instead of waiting for full readiness.
   const [backendReachable, setBackendReachable] = useState(false);
 
-  const [account, setAccount] = useState<AccountStatus | null>(null);
-  const [accountChecked, setAccountChecked] = useState(false);
-  // Single attempt: null means "couldn't get a trustworthy answer" — either
-  // the fetch itself failed, or the response wasn't a 2xx with a real
-  // {logged_in: boolean} body (e.g. a transient 500 while SQLite is still
-  // settling right after a restart). Previously any of that was silently
-  // treated as "logged out", which is wrong — it just means we don't know.
-  const tryFetchAccountStatus = useCallback(async (): Promise<AccountStatus | null> => {
-    try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000'}/api/account/status`, { cache: 'no-store' });
-      if (!res.ok) return null;
-      const data = await res.json();
-      if (typeof data?.logged_in !== 'boolean') return null;
-      return data;
-    } catch {
-      return null;
-    }
-  }, []);
-
-  // React StrictMode (on by default in `next dev`) double-invokes effects,
-  // so refreshAccount can end up called twice back-to-back on mount — two
-  // genuinely concurrent retry loops. Without a guard, whichever one
-  // happens to finish LAST wins, even if it's the redundant one and even if
-  // it ran out of retries and concluded "logged out" while the other had
-  // already succeeded. This token makes only the most recently *started*
-  // call allowed to ever commit state, so a stale call's result — success
-  // or failure — is silently dropped once a newer call has begun.
-  const refreshCallIdRef = useRef(0);
-  const refreshAccount = useCallback(async () => {
-    const callId = ++refreshCallIdRef.current;
-    // A few retries with backoff absorb a brief post-restart hiccup (backend
-    // reachable for /api/health but not yet ready to serve every route, or
-    // a transient DB error) — only conclude "logged out" once we're sure.
-    for (let attempt = 0; attempt < 4; attempt++) {
-      const data = await tryFetchAccountStatus();
-      if (refreshCallIdRef.current !== callId) return; // superseded — drop this result
-      if (data) {
-        setAccount(data);
-        setAccountChecked(true);
-        return;
-      }
-      if (attempt < 3) await new Promise(r => setTimeout(r, 800));
-    }
-    if (refreshCallIdRef.current !== callId) return;
-    setAccount({ logged_in: false });
-    setAccountChecked(true);
-  }, [tryFetchAccountStatus]);
-
-  // Wait for backendReachable (not the full isBackendReady) before ever
-  // calling this — firing on mount unconditionally raced the backend
-  // actually being reachable: right after a restart, this could hit a
-  // connection error while the Python process was still binding its port,
-  // and (before the retry logic above) that would permanently mark the user
-  // logged out with no retry, even though the real session was sitting in
-  // SQLite the whole time and the backend became reachable moments later.
-  // Deliberately doesn't wait for the *full* boot sequence (Qdrant, embedding
-  // preload, model checks) — SQLite is already up as soon as the backend
-  // answers at all, so there's no reason to make an unauthenticated visitor
-  // sit through the rest of that just to reach the sign-in screen.
-  useEffect(() => {
-    if (backendReachable) refreshAccount();
-  }, [backendReachable, refreshAccount]);
-
   // The "Your Mac is ready" hardware screen — shown exactly once, ever, the
   // first time this install reaches the main app (not once per launch).
   // Defaults to true (already seen) so a flaky status fetch fails toward
@@ -105,21 +41,13 @@ export default function Home() {
   // dependency either, so there's no real reason a first-time user should
   // ever have sat through model download before seeing it in the first place.
   useEffect(() => {
-    if (!backendReachable || !account?.logged_in) return;
+    if (!backendReachable) return;
     fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000'}/api/onboarding/status`, { cache: 'no-store' })
       .then(res => res.json())
       .then(data => setWelcomeSeen(!!data.welcome_seen))
       .catch(() => {})
       .finally(() => setWelcomeChecked(true));
-  }, [backendReachable, account?.logged_in]);
-
-  const handleLogout = useCallback(async () => {
-    try {
-      await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000'}/api/account/logout`, { method: 'POST' });
-    } finally {
-      refreshAccount();
-    }
-  }, [refreshAccount]);
+  }, [backendReachable]);
 
   const {
     messages,
@@ -219,29 +147,12 @@ export default function Home() {
     preview: s.preview || 'Untitled chat',
   }));
 
-  // Account status is resolved before full backend readiness: as soon as we
-  // know for sure the visitor isn't signed in, show AuthScreen immediately
-  // rather than making them wait through Qdrant/embedding preload/model
-  // checks first — none of that matters until they can actually use the
-  // app. An already-authenticated visitor sees no difference: this check
-  // doesn't fire faster than before for them, since they need to wait for
-  // full readiness regardless.
-  if (backendReachable && accountChecked && !account?.logged_in) {
-    return <AuthScreen onAuthenticated={refreshAccount} />;
-  }
-
-  // Account check still in flight — brief blank beat before we know
-  // whether to show AuthScreen, WelcomeScreen, or move on to SplashScreen.
-  if (backendReachable && !accountChecked) {
-    return <div className="h-screen w-screen bg-aegis-base" />;
-  }
-
   // Hardware-detection welcome screen, shown before the boot/model-download
   // sequence (SplashScreen below) rather than after — it only needs the
   // backend reachable (see the effect above), so a first-time user should
   // see "here's what we found on your machine" first, and only then move
   // on to picking/downloading a model. Still shown at most once ever.
-  if (backendReachable && accountChecked && account?.logged_in && welcomeChecked && !welcomeSeen) {
+  if (backendReachable && welcomeChecked && !welcomeSeen) {
     return <WelcomeScreen onContinue={() => setWelcomeSeen(true)} />;
   }
 
@@ -267,8 +178,6 @@ export default function Home() {
         onDeleteSession={handleDeleteSession}
         onRenameSession={handleRenameSession}
         activeSessionId={currentSessionId ?? undefined}
-        account={account}
-        onLogout={handleLogout}
       />
 
       {/* Main content */}

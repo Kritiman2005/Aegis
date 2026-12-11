@@ -11,7 +11,6 @@ import {
   Trash2,
   BarChart3,
   Store,
-  LogOut,
   Loader2,
   Workflow,
   Search,
@@ -49,12 +48,6 @@ function highlightSnippet(snippet: string): string {
 
 export type TabType = 'chat' | 'mcp_servers' | 'workflows' | 'llms' | 'discover' | 'history' | 'model_hub' | 'context' | 'analytics' | 'marketplace' | 'dependencies';
 
-export interface AccountStatus {
-  logged_in: boolean;
-  email?: string;
-  plan?: string;
-}
-
 interface SidebarProps {
   activeTab: TabType;
   setActiveTab: (tab: TabType) => void;
@@ -64,8 +57,6 @@ interface SidebarProps {
   onDeleteSession?: (id: string, e: React.MouseEvent) => void;
   onRenameSession?: (id: string, title: string) => void;
   activeSessionId?: string;
-  account?: AccountStatus | null;
-  onLogout?: () => void;
 }
 
 const NAV_ITEMS = [
@@ -87,8 +78,6 @@ export default function Sidebar({
   onDeleteSession,
   onRenameSession,
   activeSessionId,
-  account = null,
-  onLogout,
 }: SidebarProps) {
   const [recentsOpen, setRecentsOpen] = useState(true);
   // Plain "click again to confirm" arm — not a native confirm(), which
@@ -144,7 +133,6 @@ export default function Sidebar({
   }, [searchQuery]);
 
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
-  const [loggingOut, setLoggingOut] = useState(false);
   // "Erase all my data" is a plain in-card "click again to confirm" toggle,
   // not a native confirm() — that blocks the whole renderer until dismissed
   // (confirmed the hard way building the workflow-delete feature), and this
@@ -164,16 +152,6 @@ export default function Sidebar({
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [accountMenuOpen]);
-
-  const handleLogout = async () => {
-    setLoggingOut(true);
-    try {
-      await onLogout?.();
-    } finally {
-      setLoggingOut(false);
-      setAccountMenuOpen(false);
-    }
-  };
 
   // Only meaningful inside the packaged Electron app (window.aegis comes
   // from electron/preload.ts's contextBridge) — running the Next.js dev
@@ -403,15 +381,6 @@ export default function Sidebar({
         {accountMenuOpen && (
           <div className="absolute bottom-full left-3 right-3 mb-1.5 rounded-xl bg-aegis-sidebar-raised border border-aegis-sidebar-border shadow-lg overflow-hidden py-1">
             <button
-              onClick={handleLogout}
-              disabled={loggingOut}
-              className="w-full flex items-center gap-2.5 px-3 py-2 text-[12px] font-medium text-aegis-sidebar-text hover:bg-aegis-sidebar-border hover:text-white transition-colors disabled:opacity-50"
-            >
-              {loggingOut ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <LogOut className="w-3.5 h-3.5" />}
-              Log out
-            </button>
-            <div className="h-px bg-aegis-sidebar-border mx-1" />
-            <button
               onClick={handleEraseAllData}
               title="Deletes every chat, workflow, downloaded model, and connector — everything under Aegis's data folder."
               className={`w-full flex items-center gap-2.5 px-3 py-2 text-[12px] font-medium transition-colors ${
@@ -428,14 +397,14 @@ export default function Sidebar({
           className={`w-full flex items-center gap-2.5 px-2 py-2 rounded-lg hover:bg-aegis-sidebar-raised cursor-pointer transition-colors ${accountMenuOpen ? 'bg-aegis-sidebar-raised' : ''}`}
         >
           <div className="w-7 h-7 rounded-full bg-aegis-primary flex items-center justify-center text-white text-xs font-bold flex-shrink-0">
-            {account?.logged_in && account.email ? account.email[0].toUpperCase() : '?'}
+            A
           </div>
           <div className="min-w-0 text-left">
             <p className="text-[12px] font-semibold text-white leading-tight truncate">
-              {account?.logged_in ? account.email : 'Not signed in'}
+              Aegis
             </p>
             <p className="text-[11px] text-aegis-sidebar-text-muted leading-tight">
-              {account?.logged_in ? (account.plan === 'paid' ? 'Pro plan' : 'Free plan') : 'Sign in for cloud features'}
+              Local · Free
             </p>
           </div>
         </button>

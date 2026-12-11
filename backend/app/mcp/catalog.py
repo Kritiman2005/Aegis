@@ -196,21 +196,17 @@ def _apply_oauth_app_fields() -> None:
 _apply_oauth_app_fields()
 
 
-def remote_entry_to_catalog_dict(rc, plan: str = "free") -> dict:
+def remote_entry_to_catalog_dict(rc) -> dict:
     """
     Converts a RemoteConnector row (a mirror of one row of
     aegisaistudio.online's public connector catalog — see
     app/db/models.py's RemoteConnector and
-    app/auth/supabase_client.py's get_full_catalog) into the same dict shape
+    app/mcp/remote_catalog.py) into the same dict shape
     as a CONNECTORS_CATALOG entry, so it can sit in the same list and be
     rendered/connected through identically. `rc` is typed loosely (not
     imported here) to avoid a models.py <-> catalog.py import cycle.
 
-    `plan` is the account's own cached plan ("free"/"paid") — every remote
-    entry is `locked` unless it's "paid". There's no per-connector
-    selection anymore: one subscription unlocks the whole catalog, so the
-    only thing this function decides is whether THIS account's plan
-    unlocks it, not whether the connector was individually chosen.
+    Every remote connector is free and unlocked.
     """
     import json
 
@@ -230,7 +226,6 @@ def remote_entry_to_catalog_dict(rc, plan: str = "free") -> dict:
         "official": False,
         "remote": True,  # lets the frontend show "from aegisaistudio.online" instead of a built-in badge
         "needs_reconnect": rc.needs_reconnect,
-        "locked": plan != "paid",
     }
     if entry["auth_type"] == "oauth":
         entry["env_schema"], entry["setup_hint"] = _oauth_env_schema(rc.oauth_service)

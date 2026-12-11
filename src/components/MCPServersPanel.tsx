@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Plug, ShieldAlert, RefreshCw, Trash2, Loader2, CheckCircle2, XCircle, Plus, Download, Store, Eye, EyeOff, ChevronRight, Code2, Search, Globe, Wrench, X, Lock, FileText, Mail } from 'lucide-react';
+import { Plug, ShieldAlert, RefreshCw, Trash2, Loader2, CheckCircle2, XCircle, Plus, Download, Store, Eye, EyeOff, ChevronRight, Code2, Search, Globe, Wrench, X, FileText, Mail } from 'lucide-react';
 import { SiGithub } from 'react-icons/si';
 import toast from 'react-hot-toast';
 import { useSocket } from '../hooks/useSocket';
@@ -108,8 +108,7 @@ interface CatalogEntry {
   // any built-in entry.
   remote?: boolean;
   setup_guide?: string;  // markdown walkthrough for where to get this connector's credential
-  needs_reconnect?: boolean;  // the website updated this connector's definition while it was actively connected — see account_auth.py's _resync_catalog_in_background
-  locked?: boolean;  // remote entry, but this account's plan isn't "paid" yet — see catalog.py's remote_entry_to_catalog_dict
+  needs_reconnect?: boolean;  // the website updated this connector's definition while it was actively connected
 }
 
 // Mirrors registry_client.py's _extract_install output — a single server
@@ -233,10 +232,6 @@ function RegistryResultCard({ entry, connecting, onInstall }: { entry: RegistryR
   );
 }
 
-// Only ever rendered with unlocked entries — MCPServersPanel filters locked
-// ones out into the one "Get prebuilt connectors config" summary card
-// instead (see lockedCatalog below), so there's no locked state to handle
-// here.
 function CatalogCard({ entry, connecting, onConnect }: { entry: CatalogEntry; connecting: boolean; onConnect: (env: Record<string, string>, inputParams: Record<string, string>) => void }) {
   const needsConfiguring = entry.auth_type !== 'none';
   const [expanded, setExpanded] = useState(!needsConfiguring);
@@ -607,32 +602,12 @@ export default function MCPServersPanel() {
     }
   }, []);
 
-  // Bypasses the account's normal 6-hour lazy plan/catalog resync
-  // (app.api.account_auth's /status) — without this, a user who just paid
-  // for the catalog would see it still show as locked here for up to 6
-  // hours. Best-effort: no toast on failure (offline, or no Aegis account
-  // signed in at all — same "silently no-op" contract the backend's own
-  // _resync_*_in_background functions already have), since this fires
-  // automatically on every mount, not just an explicit user action.
-  const [resyncing, setResyncing] = useState(false);
-  const resyncAccount = useCallback(async () => {
-    try {
-      await fetch(`${API_BASE}/api/account/resync`, { method: 'POST' });
-    } catch (e) {
-      // offline, or no Aegis account signed in — fetchCatalog right after
-      // this still shows whatever was already cached locally either way.
-    }
-  }, []);
-
   useEffect(() => {
-    (async () => {
-      await resyncAccount();
-      fetchCatalog();
-    })();
+    fetchCatalog();
     fetchStatus();
     const interval = setInterval(fetchStatus, 8000);
     return () => clearInterval(interval);
-  }, [fetchStatus, fetchCatalog, resyncAccount]);
+  }, [fetchStatus, fetchCatalog]);
 
 
   const handleOAuthConnect = async (entry: CatalogEntry, env: Record<string, string>) => {
@@ -980,14 +955,7 @@ export default function MCPServersPanel() {
   const pendingNames = Object.keys(pending);
 
   const availableCatalog = catalog.filter(c => !(c.name in statusMap));
-  // Locked entries are all "the same card" from the user's point of view —
-  // every one leads to the exact same place (pay once, unlock everything).
-  // Once a plan unlocks them they're genuinely different tools worth
-  // browsing individually, so only collapse them into one summary card
-  // while still locked — see the "Unlock the catalog" section below.
-  const lockedCatalog = availableCatalog.filter(c => c.locked);
-  const unlockedCatalog = availableCatalog.filter(c => !c.locked);
-  const catalogByCategory = unlockedCatalog.reduce<Record<string, CatalogEntry[]>>((acc, entry) => {
+  const catalogByCategory = availableCatalog.reduce<Record<string, CatalogEntry[]>>((acc, entry) => {
     (acc[entry.category] ||= []).push(entry);
     return acc;
   }, {});
@@ -1037,55 +1005,6 @@ export default function MCPServersPanel() {
             <p className="text-[13px] text-aegis-text-muted mb-3">
               Pre-configured servers — just an API key, folder, or nothing at all to get going.
             </p>
-
-            {lockedCatalog.length > 0 && (
-              <div className="mb-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 rounded-xl border border-aegis-primary/30 bg-gradient-to-br from-aegis-primary/10 to-transparent px-5 py-4">
-                <div className="flex items-start gap-3">
-                  <div className="flex-shrink-0 w-9 h-9 rounded-lg bg-aegis-primary/15 flex items-center justify-center">
-                    <Lock className="w-4 h-4 text-aegis-primary-light" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-semibold text-aegis-text-primary">Get prebuilt connectors config</p>
-                    <p className="text-[12px] text-aegis-text-muted mt-0.5 leading-relaxed">
-                      {lockedCatalog.length} pre-built connectors — Slack, Notion, AWS, Google Workspace, and more —
-                      unlock with one subscription on aegisaistudio.online.
-                    </p>
-                  </div>
-                </div>
-                <div className="flex-shrink-0 flex items-center gap-2">
-                  {/* Already paid but this panel hasn't noticed yet (opening
-                      it already triggers a resync automatically — this is
-                      just a visible, explicit way to ask again, e.g. right
-                      after finishing checkout in the browser). */}
-                  <button
-                    onClick={async () => {
-                      setResyncing(true);
-                      await resyncAccount();
-                      await fetchCatalog();
-                      setResyncing(false);
-                      toast.success('Refreshed.');
-                    }}
-                    disabled={resyncing}
-                    title="Already paid? Check again"
-                    className="flex items-center gap-1.5 px-3 py-2 text-aegis-text-secondary text-[12px] font-medium rounded-lg hover:bg-aegis-overlay transition-colors disabled:opacity-50"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${resyncing ? 'animate-spin' : ''}`} /> Refresh
-                  </button>
-                  <button
-                    // /pricing decides where this visitor actually lands
-                    // (the free/paid comparison, or straight through to
-                    // checkout, or straight to the connectors dashboard if
-                    // they're already on a paid plan — see its own
-                    // docstring) rather than this button assuming
-                    // "not paid" off its own possibly-stale local cache.
-                    onClick={() => openInBrowser('https://aegisaistudio.online/pricing')}
-                    className="flex items-center gap-1.5 px-4 py-2 bg-aegis-primary text-white text-[12px] font-semibold rounded-lg hover:opacity-90 transition-opacity"
-                  >
-                    <Lock className="w-3.5 h-3.5" /> Unlock all connectors
-                  </button>
-                </div>
-              </div>
-            )}
 
             <div className="space-y-5">
               {Object.entries(catalogByCategory).map(([category, entries]) => (

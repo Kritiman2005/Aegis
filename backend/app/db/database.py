@@ -131,14 +131,6 @@ def init_db():
             conn.execute(text("ALTER TABLE embedding_models ADD COLUMN backend TEXT DEFAULT 'fastembed'"))
             conn.commit()
 
-        # aegis_account existed before RemoteConnector syncing was added —
-        # an install from before this column would otherwise fail the
-        # staleness check in account_auth.py's /status endpoint.
-        existing_account_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(aegis_account)"))}
-        if existing_account_cols and "connectors_synced_at" not in existing_account_cols:
-            conn.execute(text("ALTER TABLE aegis_account ADD COLUMN connectors_synced_at DATETIME"))
-            conn.commit()
-
 
     # Setup FTS5 for MCP Tools
     from sqlalchemy import text

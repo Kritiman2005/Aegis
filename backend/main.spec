@@ -62,14 +62,6 @@ hidden_imports = (
     # used to be this package's only other consumer in this app.
     collect_submodules('fitz') +
     collect_submodules('gguf') +
-    # All of keyring's own OS-backend submodules (macOS/Windows/SecretService/
-    # kwallet/libsecret) — keyring's own runtime OS-detection picks whichever
-    # one actually works, this just needs all of them present in the bundle.
-    # Each backend's own OS-specific import (e.g. Windows.py's win32ctypes)
-    # is a plain top-level import PyInstaller's analysis finds on its own
-    # when building on that OS — nothing extra needed here for those.
-    collect_submodules('keyring') +
-    # Same "OS-specific backend selected at runtime" shape as keyring above —
     # truststore (main.py's own module docstring note on it) dispatches to
     # macOS/Windows/OpenSSL-specific submodules based on sys.platform.
     collect_submodules('truststore') +

@@ -80,17 +80,6 @@ python-docx>=1.1.0
 xlsxwriter>=3.2.0
 markdown-it-py>=3.0.0
 
-# Refresh-token storage — wraps the OS credential store (macOS Keychain /
-# Windows Credential Manager / Linux Secret Service) so it isn't sitting in
-# plaintext in aegis.db. See app/auth/token_store.py; falls back to plain
-# SQLite storage if the OS backend is ever unavailable.
-keyring>=25.0,<26.0
-# keyring's Windows Credential Manager backend needs this; only installed
-# on Windows — keyring itself catches the ImportError gracefully on other
-# platforms and just marks that backend unavailable (confirmed by reading
-# keyring/backends/Windows.py's own import-guard).
-pywin32-ctypes>=0.2.2; sys_platform == "win32"
-
 # Voice input (chat composer mic button) — local speech-to-text, audio never
 # leaves the machine. Model itself downloads on first explicit use into
 # AEGIS_DATA_DIR, same convention as GGUF models. See app/core/transcription.py.

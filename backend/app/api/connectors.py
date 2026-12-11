@@ -51,6 +51,7 @@ from app.mcp.registry import mcp_registry, reconnect_from_saved_config
 from app.mcp.runtime_manager import ensure_runtime
 from app.mcp import registry_client as mcp_registry_client
 from app.mcp import github_installer
+from app.mcp.remote_catalog import sync_remote_catalog
 from app.db.models import RemoteConnector
 from app.mcp.catalog import (
     get_catalog_list,
@@ -115,14 +116,11 @@ def _visible_catalog(items: List[dict]) -> List[dict]:
 
 
 @router.get("/catalog")
-def list_catalog(audience: Optional[str] = None, db: Session = Depends(get_db)):
+async def list_catalog(audience: Optional[str] = None, db: Session = Depends(get_db)):
     """
     Returns the connector gallery — the 6 free built-ins plus the entire
     public connector catalog (synced into the local RemoteConnector table;
-    see account_auth.py's _resync_catalog_in_background), each remote entry
-    marked `locked` unless the account's plan is "paid" (see
-    remote_entry_to_catalog_dict). There's no per-connector selection
-    anymore — paying unlocks the whole catalog at once.
+    see app/mcp/remote_catalog.py). Everything is free and unlocked.
     Optional ?audience=hr|marketing|sales|operations|developer|all to filter
     (built-in entries only — remote ones have no audience tagging yet).
 
@@ -130,7 +128,7 @@ def list_catalog(audience: Optional[str] = None, db: Session = Depends(get_db)):
     RemoteConnector — the frontend only calls this once per Connectors panel
     open (MCPServersPanel.tsx's fetchCatalog, not on its 8s status-polling
     interval), so this is "opens the panel → sees the latest catalog"
-    instead of waiting on /api/account/status's ~6h staleness window.
+    on every open.
     Best-effort, same as that background path: _resync_catalog_in_background
     swallows offline/revoked-session failures internally and just leaves
     the existing cache in place, so a flaky network degrades to "shows
@@ -138,14 +136,9 @@ def list_catalog(audience: Optional[str] = None, db: Session = Depends(get_db)):
     SessionLocal() (it closes whatever session it's handed), not the
     request's own `db`, which is still needed below.
     """
-    from app.api.account_auth import _account_row, _resync_catalog_in_background
+    await sync_remote_catalog(SessionLocal())
 
-    account = _account_row(db)
-    if account:
-        _resync_catalog_in_background(SessionLocal(), account.id)
-    plan = account.cached_plan if account else "free"
-
-    remote_entries = [remote_entry_to_catalog_dict(rc, plan) for rc in db.query(RemoteConnector).all()]
+    remote_entries = [remote_entry_to_catalog_dict(rc) for rc in db.query(RemoteConnector).all()]
     if audience:
         return {"catalog": _visible_catalog(get_catalog_for_audience(audience) + remote_entries)}
     return {"catalog": _visible_catalog(get_catalog_list() + remote_entries)}
@@ -196,26 +189,13 @@ def connect_from_catalog(req: ConnectCatalogRequest, background_tasks: Backgroun
     same WebSocket events, rather than blocking the request on a cold
     download.
     """
-    from app.api.account_auth import _account_row
-
-    account = _account_row(db)
-    plan = account.cached_plan if account else "free"
-    remote_entries = [remote_entry_to_catalog_dict(rc, plan) for rc in db.query(RemoteConnector).all()]
+    remote_entries = [remote_entry_to_catalog_dict(rc) for rc in db.query(RemoteConnector).all()]
     merged_catalog = get_merged_catalog(remote_entries)
 
     if req.server_name not in merged_catalog:
         raise HTTPException(status_code=404, detail=f"Connector '{req.server_name}' not found in catalog.")
 
     cat_item = merged_catalog[req.server_name]
-
-    # Defense in depth — MCPServersPanel.tsx already hides the Connect
-    # button for a locked entry, but the panel's UI state isn't a security
-    # boundary; this is the one that actually matters.
-    if cat_item.get("locked"):
-        raise HTTPException(
-            status_code=402,
-            detail=f"'{req.server_name}' is part of the paid catalog — unlock it at aegisaistudio.online/account/connectors."
-        )
 
     if cat_item.get("auth_type") == "oauth":
         raise HTTPException(
